@@ -1,0 +1,22 @@
+# systemd user unit for the remote connector (see README.md, "Run as a remote connector").
+# Binds 127.0.0.1:8792 only; a reverse proxy (Tailscale Funnel) publishes it under a
+# path prefix, e.g. https://<host>.<tailnet>.ts.net/rsge/mcp. Read-only: write tools
+# are not served.
+[Unit]
+Description=rs.ge MCP remote connector (read-only, behind Tailscale Funnel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/rsge-mcp
+EnvironmentFile=%h/.config/rsge-mcp/env
+ExecStart=%h/rsge-mcp/.venv/bin/python -m rsge_mcp.remote serve
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

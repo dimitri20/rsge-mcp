@@ -86,6 +86,46 @@ Add the credential / `RSGE_ALLOW_WRITES` env vars there as needed. (Use the venv
 or `"command": "python", "args": ["-m", "rsge_mcp"]` with the interpreter that has the package
 installed.)
 
+## Run as a remote connector
+
+`python -m rsge_mcp.remote serve` runs the same tools over streamable HTTP for clients that
+connect by URL (a custom connector in Claude). It is meant to sit behind a reverse proxy such
+as Tailscale Funnel and is built for one owner:
+
+- **Read-only.** The 72 mutating tools are not served at all (75 read tools remain), and
+  `RSGE_ALLOW_WRITES` is ignored in this mode.
+- **Sign-in.** OAuth 2.1 with dynamic client registration and PKCE. Approving needs a
+  passphrase made on the server (`python -m rsge_mcp.remote passphrase`); only its scrypt hash
+  is stored. Redirect URIs must be on `claude.ai` or `claude.com`
+  (`RSGE_REMOTE_REDIRECT_HOSTS` changes that).
+- **Tokens.** Stored as SHA-256 hashes in `~/.local/state/rsge-mcp/oauth.json` (0600). Access
+  tokens last an hour; refresh tokens 30 days and rotate. `revoke-all` signs everything out.
+- **Binding.** 127.0.0.1 only (`RSGE_REMOTE_PORT`, default 8792). Wrong passphrases lock the
+  client out; requests with an unknown `Host` are refused; there is no access log.
+
+| Variable | Purpose |
+|---|---|
+| `RSGE_REMOTE_PUBLIC_URL` | the public base URL, e.g. `https://box.tailnet.ts.net/rsge` (required) |
+| `RSGE_REMOTE_PORT` | local port (default `8792`) |
+| `RSGE_REMOTE_REDIRECT_HOSTS` | comma-separated hosts OAuth may redirect to |
+| `RSGE_REMOTE_STATE_DIR` | where the passphrase hash and tokens live |
+
+The public URL may carry a path prefix so the connector can share a hostname with other
+services. The proxy must strip the prefix, and also route the OAuth discovery documents:
+
+```bash
+# Tailscale Funnel on 443, prefix /rsge, server on 127.0.0.1:8792
+sudo tailscale funnel --bg --https=443 --set-path /rsge http://127.0.0.1:8792
+sudo tailscale funnel --bg --https=443 --set-path /.well-known/oauth-protected-resource/rsge \
+  http://127.0.0.1:8792/.well-known/oauth-protected-resource/rsge
+sudo tailscale funnel --bg --https=443 --set-path /.well-known/oauth-authorization-server/rsge \
+  http://127.0.0.1:8792/.well-known/oauth-authorization-server
+```
+
+Put `RSGE_REMOTE_PUBLIC_URL` and the `RSGE_*` credentials in a 0600 env file and run it with
+[`deploy/rsge-mcp.service`](deploy/rsge-mcp.service). The connector URL is the public URL plus
+`/mcp`. `python -m rsge_mcp.remote status` says what is set up without printing a secret.
+
 ## Test environments & verification status
 
 - **eAPI** has no separate test host — its "test mode" runs on production `eapi.rs.ge` with the
